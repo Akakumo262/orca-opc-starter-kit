@@ -1,0 +1,28 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets & Private Local State (NEVER COMMIT)
+.env
+.env.*
+*.pem
+*.key
+*.bak*
+02-personal/
+**/02-personal/
+!templates/knowledge/02-personal/
+!templates/knowledge/02-personal/*.template.md
+*.sqlite
+*.db
+*.db-wal
+*.db-shm
