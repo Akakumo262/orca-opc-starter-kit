@@ -41,7 +41,8 @@
 ├── docs/
 │   ├── 15-MIN-GUIDE.md                        # 写给新队友的 15 分钟人话上手指南
 │   ├── PITFALLS.md                            # 6 条实战血泪避坑清单（防卡死/防空心玩具/防撞车）
-│   └── SECURITY_CHECKLIST.md                  # 隐私隔离与公开仓库外发自查表
+│   ├── SECURITY_CHECKLIST.md                  # 隐私隔离与公开仓库外发自查表
+│   └── DEEPSEEK-REVIEWER.md                   # 让 DeepSeek 当政委、在 Orca 里直接审查
 ├── templates/
 │   ├── knowledge/
 │   │   ├── 01-shared/                         # 第一层：跨角色共通宪法骨架
@@ -49,7 +50,8 @@
 │   │   └── 03-projects/                       # 第三层：全局总账 + 单项目 5 文件标准模板
 │   └── bots/                                  # 角色灵魂（总控/实干手/政委）与轻量记忆模板
 └── ops/
-    └── privacy_scan.py                        # 零隐私泄露自检脚本（外发/推 GitHub 前必跑）
+    ├── privacy_scan.py                        # 零隐私泄露自检脚本（外发/推 GitHub 前必跑）
+    └── deepseek-reviewer/                     # DeepSeek 政委：工作区配置 + 一键开审脚本（Windows）
 ```
 
 ---
