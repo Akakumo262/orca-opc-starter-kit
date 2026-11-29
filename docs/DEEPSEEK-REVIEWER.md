@@ -1,15 +1,14 @@
 # DeepSeek 政委：在 Orca 里直接审查
 
 > 适用：用 Orca 当宿主、想让 DeepSeek 担任政委（L2 红队审查）的 Windows 用户。
-> 效果：不用再单独打开 DeepSeek 客户端，总控一条命令就能在 Orca 里新开一个 DeepSeek 政委会话，政委写完 `裁决.md` 总控直接读。
+> 效果：不用再单独打开 DeepSeek 客户端。政委可以是 Orca 里的一个常驻 Bot（总控发邮件派审，推荐），也可以每次在政委工作区新开一个一次性会话；两种都跑在 DeepSeek 上，政委写完 `裁决.md` 总控直接读。
 
 ## 原理（一句话）
 
-Orca 启动 Claude 智能体时，会读取所在工作区里的 `.claude\settings.json`。我们只在**政委工作区**（例如 `D:\Workbench\reviews\`）里放一份配置，让这里的 Claude Code 把请求发到 DeepSeek 的 Anthropic 兼容接口。所以：
+Orca 启动 Claude 智能体时，会读取所在文件夹里的 `.claude\settings.json`；Bot 的对话则运行在 Bot 自己的家目录（`~/.orca/bots/<文件夹>`）里。我们只在**政委的家目录**或**政委工作区**（例如 `D:\Workbench\reviews\`）里放一份配置，让那里的 Claude Code 把请求发到 DeepSeek 的 Anthropic 兼容接口。所以：
 
-- 只有在这个工作区里开的会话走 DeepSeek，总控、实干手和其他工作区照旧；
-- 每次审查都是**全新会话**，不建常驻 Bot，保持政委的独立性；
-- 政委说明仍以工作区里的 `AGENTS.md` 为准（`CLAUDE.md` 只有一行 `@AGENTS.md`）。
+- 只有政委走 DeepSeek，总控、实干手和其他工作区照旧；
+- 政委说明以政委工作区里的 `AGENTS.md` 为准：Bot 的 SOUL 规定开审先读它，一次性会话经 `CLAUDE.md`（一行 `@AGENTS.md`）读取它。
 
 ## 需要准备
 
@@ -53,7 +52,29 @@ powershell -ExecutionPolicy Bypass -File .\ops\deepseek-reviewer\Setup-DeepSeekR
 
 全局的 Claude 配置（`~/.claude/settings.json`）一个字都不改。
 
-## 日常使用
+## 做成 Orca Bot（推荐）
+
+1. 在 Orca 里新建一个 Bot，名字例如「政委」，**引擎选 Claude**。建好后先别跟它说话；它刚建好时自己跑的那一轮初始化还在用你的 Claude。
+2. 用 `orca bot list` 确认它的家目录（`~/.orca/bots/` 下新出现的文件夹，例如 `bot-3`），然后运行：
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\ops\deepseek-reviewer\Setup-DeepSeekReviewer.ps1 -ReviewsDir D:\Workbench\reviews -BotHome $HOME\.orca\bots\bot-3 -ProtectedPaths D:\Workbench\knowledge\02-personal -Verify
+   ```
+
+   `-BotHome` 模式会把配置写进 Bot 的家目录，把 `ReviewsDir` 加成它可以读写的附加目录，并挡住其他 Bot 的家（不挡它自己的）。
+3. 把这个 Bot 的 `SOUL.md` 改成政委说明（可由 `templates/bots/reviewer-SOUL.template.md` 改写），写明「开审前先读 `D:\Workbench\reviews\AGENTS.md`，每次只依据本次材料包」。
+4. 在这个 Bot 的工作区点标签栏上的 **「+」→「新的主聊天」**，丢掉配置前在 Claude 上跑的那段初始化对话（不丢 SOUL 和记忆）。不做这一步，旧对话换到 DeepSeek 后会一直报 422（见下文「已知情况」）。
+5. 总控派审：
+
+   ```powershell
+   orca orchestration send --to bot:政委 --type question --subject "L2 审查 <日期-主题>" --body "请按 D:\Workbench\reviews\AGENTS.md 审查 D:\Workbench\reviews\<日期-主题>\材料.md，裁决写进同一文件夹的 裁决.md，写完回我一句。"
+   ```
+
+   政委写完 `裁决.md` 后会用邮件回信。Windows 上发信、回信要用 `orca` 或 `orca.exe`，不要用 `orca.cmd`；而且要在 Orca 的终端或智能体会话里执行，普通终端里会因为找不到发件人被拒绝。
+
+Bot 的对话会一直累积。需要完全干净的独立会话时（例如复审），改用下面的一次性会话。
+
+## 一次性会话（不建 Bot 时，或复审要干净会话时）
 
 **总控在 Orca 里一条命令开审**（材料包已按模板写进 `<ReviewsDir>\<日期-主题>\材料.md`）：
 
@@ -77,14 +98,16 @@ powershell -ExecutionPolicy Bypass -File .\ops\deepseek-reviewer\Start-DeepSeekR
 ## 已知情况
 
 - **只在 Orca 里有效**：Claude 桌面端启动的会话会忽略工作区配置里的这些环境变量，在那里打开 reviews 文件夹会照常走 Claude，不是 DeepSeek；
-- Orca 和 Claude Code 偶尔会发附带小请求（比如生成会话标题），模型名写死为 `claude-opus-*`。这类请求同样发往 DeepSeek，DeepSeek 按规则映射到 `deepseek-v4-pro` 计费，量很小；
+- **Orca 会显式指定 Claude 模型名**：Bot 对话和一部分附带请求会带上 `--model claude-opus-5-5` 之类的名字，覆盖 `ANTHROPIC_MODEL`。配置里的 `modelOverrides` 会把 Orca 用到的 Claude 模型名全部改写成选定的 DeepSeek 模型；映射表之外的新名字，DeepSeek 会自己映射（`claude-opus*` 映射到 `deepseek-v4-pro`，其余映射到 `deepseek-flash`），仍然走 DeepSeek，只是可能按 Pro 计费。Orca 增加新的 Claude 模型后，重跑一次配置脚本、并更新脚本里的映射表；
+- **关掉了 inline tools**（`CLAUDE_CODE_INLINE_TOOLS=0`）：对话中途工具变化时，Claude Code 会把工具定义（`tool_definition`）写进消息，DeepSeek 不认识，会报 `422 … unknown variant tool_definition`。在 Claude 上跑过的对话，历史里可能已经存了这种内容，换到 DeepSeek 后会一直报错，开新对话即可；
+- **怎么确认是 DeepSeek 在答**：Claude Code 会话记录（`~/.claude/projects/<文件夹>/*.jsonl`）里，Anthropic 的回复 ID 以 `msg_` 开头，DeepSeek 的是 36 位 UUID；
 - `deepseek-v4-pro` 不支持图片；需要政委看截图时用默认的 `deepseek-flash`。
 
 ## 换 Key、换模型、撤销
 
 - 换 Key：加 `-SetKey` 重新运行配置脚本；
 - 换模型：加 `-Model deepseek-v4-pro` 重新运行（原 `settings.json` 自动备份）；
-- 撤销：删掉 `<ReviewsDir>\.claude\settings.json` 和 `<ReviewsDir>\CLAUDE.md`，再删 `%USERPROFILE%\.deepseek\`。这个工作区就恢复成普通的 Claude。
+- 撤销：删掉 `<ReviewsDir>\.claude\settings.json` 和 `<ReviewsDir>\CLAUDE.md`（Bot 模式还要删 `<BotHome>\.claude\settings.json`），再删 `%USERPROFILE%\.deepseek\`。这些地方就恢复成普通的 Claude。
 
 ## 排错
 
@@ -93,5 +116,6 @@ powershell -ExecutionPolicy Bypass -File .\ops\deepseek-reviewer\Start-DeepSeekR
 | `apiKeyHelper` 报错 / 提示没找到 Key | 重新运行配置脚本输入 Key |
 | `401` | Key 不对或已删除，用 `-SetKey` 换 |
 | `402` / 余额不足 | 去 DeepSeek 开放平台充值 |
+| `422 … unknown variant tool_definition` | 这段对话的历史里有 DeepSeek 不认识的内容：Bot 点「+」→「新的主聊天」，一次性会话直接新开一个 |
 | 政委会话一直不动 | 多半在等你批准读取某个文件，去 Orca 的 reviews 工作区点一下 |
 | 怀疑没走 DeepSeek | 运行配置脚本加 `-Verify`；或到 DeepSeek 开放平台的用量页看有没有新调用 |

@@ -69,7 +69,7 @@
    - 将 `templates/bots/` 中的模板替换占位符后，分别配置为总控、实干手、政委的 `SOUL.md`（通过 Orca 官方建 Bot 流程或主人确认后写入对应 Bot 目录）；
    - 每个 Bot 目录下初始化极简 `MEMORY.md`（保持 ≤ 30 行）与 `memory/active-state.md`（滚动短期便签，每次覆写，封顶 20 行）；
    - **强烈建议关闭非必要 Bot 的定时 Look-Around**（避免多个 Bot 在整点同时唤醒打爆并发与限流）；
-   - **如果政委用 DeepSeek**：不必再单独开 DeepSeek 客户端。按 `docs/DEEPSEEK-REVIEWER.md`，请主人亲自运行 `ops/deepseek-reviewer/Setup-DeepSeekReviewer.ps1`（要输入 Key，Agent 不代填），把政委工作区配置成走 DeepSeek；之后总控用 `Start-DeepSeekReview.ps1` 在 Orca 里每次新开一个政委会话。
+   - **如果政委用 DeepSeek**：不必再单独开 DeepSeek 客户端。按 `docs/DEEPSEEK-REVIEWER.md`，请主人亲自运行 `ops/deepseek-reviewer/Setup-DeepSeekReviewer.ps1`（要输入 Key，Agent 不代填），把政委配置成走 DeepSeek。推荐建一个引擎为 Claude 的「政委」Bot 并加 `-BotHome`，总控用 `orca orchestration send --to bot:政委` 派审；也可以不建 Bot，总控用 `Start-DeepSeekReview.ps1` 每次新开一个一次性政委会话。
 2. **如果主人使用 Claude Code / Codex CLI / DeepSeek / Cursor / OpenCode**：
    - 将 `chief-SOUL.template.md` 适配写入项目根或工作台的 `AGENTS.md` / `CLAUDE.md` / 系统提示词；
    - 将 `builder-SOUL.template.md` 和 `reviewer-SOUL.template.md` 放到 `{{KNOWLEDGE_ROOT}}/01-shared/roles/`，需要时通过提示词按角色切换。

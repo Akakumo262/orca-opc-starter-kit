@@ -9,6 +9,8 @@
     3. <ReviewsDir>\.claude\settings.json   把该文件夹里启动的 Claude Code 指向 DeepSeek
     4. <ReviewsDir>\CLAUDE.md          内容为 @AGENTS.md，让 Claude Code 读取现有政委说明（已存在则不动）
   可选：-RegisterInOrca 把文件夹登记为 Orca 文件夹工作区；-Verify 真实调用一次 DeepSeek 验证。
+  -BotHome <Bot 的家目录>：改为配置一个引擎为 Claude 的 Orca Bot（第 3 项写到 Bot 的家目录里，
+  ReviewsDir 作为它的附加目录，第 4 项跳过）。配置完在 Orca 里给这个 Bot 开「新的主聊天」。
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\Setup-DeepSeekReviewer.ps1 -ReviewsDir D:\Workbench\reviews -ProtectedPaths D:\Workbench\knowledge\02-personal -RegisterInOrca -Verify
@@ -44,6 +46,10 @@ param(
 
     # 配置完成后真实调用一次 DeepSeek（消耗极少量 token）
     [switch]$Verify,
+
+    # 把配置写进一个 Orca Bot 的家目录（例如 $HOME\.orca\bots\bot-3），让这个 Bot 走 DeepSeek。
+    # 此时 ReviewsDir 作为这个 Bot 可读写的附加目录（读材料包、写 裁决.md）。
+    [string]$BotHome = '',
 
     # 仅用于自测：替换 DeepSeek 地址
     [string]$BaseUrl = 'https://api.deepseek.com/anthropic'
@@ -90,6 +96,23 @@ $ReviewsDir = [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $ReviewsD
 $claudeCmd = Get-Command claude -ErrorAction SilentlyContinue
 if (-not $claudeCmd) { throw '没找到 claude 命令（Claude Code）。Orca 的政委要靠它启动。' }
 
+# 配置写到哪里：默认是政委工作区；-BotHome 时写到 Bot 的家目录
+$targetDir = $ReviewsDir
+$botName = $null
+if ($BotHome) {
+    if (-not (Test-Path -LiteralPath $BotHome -PathType Container)) { throw "找不到 Bot 的家目录：$BotHome" }
+    $BotHome = [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $BotHome).Path).TrimEnd('\')
+    $botJson = Join-Path $BotHome 'bot.json'
+    if (-not (Test-Path -LiteralPath $botJson)) { throw "$BotHome 不是 Orca Bot 的家目录（缺 bot.json）。" }
+    $botInfo = Get-Content -LiteralPath $botJson -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ("$($botInfo.agent)" -ne 'claude') {
+        throw "Bot「$($botInfo.name)」的引擎是 $($botInfo.agent)。只有引擎为 Claude 的 Bot 才能改走 DeepSeek，请在 Orca 里新建一个 Claude 引擎的 Bot。"
+    }
+    $botName = "$($botInfo.name)"
+    $targetDir = $BotHome
+    Write-Step "目标是 Orca Bot「$botName」：$BotHome"
+}
+
 # ---------- 1. API Key（加密保存）----------
 if (-not (Test-Path -LiteralPath $KeyDir)) { New-Item -ItemType Directory -Path $KeyDir | Out-Null }
 $KeyDir = [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $KeyDir).Path).TrimEnd('\')
@@ -125,7 +148,7 @@ else {
 }
 
 # ---------- 2. 工作区 .claude\settings.json ----------
-$claudeDir = Join-Path $ReviewsDir '.claude'
+$claudeDir = Join-Path $targetDir '.claude'
 if (-not (Test-Path -LiteralPath $claudeDir)) { New-Item -ItemType Directory -Path $claudeDir | Out-Null }
 $settingsFile = Join-Path $claudeDir 'settings.json'
 
@@ -148,12 +171,24 @@ $ourEnv = [ordered]@{
     CLAUDE_CODE_SUBAGENT_MODEL      = $fastModel
     CLAUDE_CODE_EFFORT_LEVEL        = $Effort
     CLAUDE_CODE_AUTO_COMPACT_WINDOW = '786432'
+    # 对话中途工具变化时，Claude Code 会把工具定义写进消息（tool_definition），DeepSeek 不认识会报 422
+    CLAUDE_CODE_INLINE_TOOLS        = '0'
     # 清空可能从父进程继承的 Anthropic 凭据，保证发往 DeepSeek 的只有 DeepSeek Key
     ANTHROPIC_API_KEY               = ''
     ANTHROPIC_AUTH_TOKEN            = ''
 }
 
-$denyDirs = @($ProtectedPaths) + @((Join-Path $HOME '.orca\bots'), $KeyDir)
+$botsRoot = Join-Path $HOME '.orca\bots'
+if ($BotHome) {
+    # 挡住其他 Bot 的家，但不能挡住自己的家
+    $siblings = @(Get-ChildItem -LiteralPath (Split-Path -Parent $BotHome) -Directory -ErrorAction SilentlyContinue |
+        Where-Object { [System.IO.Path]::GetFullPath($_.FullName).TrimEnd('\') -ine $BotHome } |
+        ForEach-Object { $_.FullName })
+    $denyDirs = @($ProtectedPaths) + $siblings + @($KeyDir)
+}
+else {
+    $denyDirs = @($ProtectedPaths) + @($botsRoot, $KeyDir)
+}
 $ourDeny = New-Object System.Collections.Generic.List[string]
 foreach ($d in $denyDirs) {
     if (-not $d) { continue }
@@ -181,6 +216,21 @@ foreach ($k in $ourEnv.Keys) { $envObj[$k] = $ourEnv[$k] }
 $settings | Add-Member -NotePropertyName env -NotePropertyValue ([pscustomobject]$envObj) -Force
 $settings | Add-Member -NotePropertyName apiKeyHelper -NotePropertyValue $helperCmd -Force
 
+# modelOverrides：Orca 会显式传 --model claude-opus-5-5 之类的 ID（Bot 对话、附带请求），
+# 不改写的话 DeepSeek 会把 claude-opus* 映射到 deepseek-v4-pro。这里统一改写成选定的模型。
+$ourOverrides = [ordered]@{
+    'claude-opus-5-5'   = $Model
+    'claude-sonnet-5-5' = $Model
+    'claude-fable-5-2'  = $Model
+    'claude-haiku-5-5'  = $fastModel
+}
+$ovr = [ordered]@{}
+if ($settings.PSObject.Properties['modelOverrides']) {
+    foreach ($p in $settings.modelOverrides.PSObject.Properties) { $ovr[$p.Name] = $p.Value }
+}
+foreach ($k in $ourOverrides.Keys) { $ovr[$k] = $ourOverrides[$k] }
+$settings | Add-Member -NotePropertyName modelOverrides -NotePropertyValue ([pscustomobject]$ovr) -Force
+
 # permissions：合并 deny；默认 acceptEdits 让政委能直接写 裁决.md（只限本工作区）
 $perm = [ordered]@{}
 if ($settings.PSObject.Properties['permissions']) {
@@ -198,6 +248,14 @@ foreach ($d in $ReadablePaths) {
     if (-not $allow.Contains($r)) { $allow.Add($r) }
 }
 if ($allow.Count -gt 0) { $perm['allow'] = $allow.ToArray() }
+if ($BotHome) {
+    # Bot 在自己的家里运行；把政委工作区加为附加目录，acceptEdits 才能直接写 裁决.md
+    $dirs = New-Object System.Collections.Generic.List[string]
+    if ($perm.Contains('additionalDirectories')) { foreach ($x in @($perm['additionalDirectories'])) { if (-not $dirs.Contains($x)) { $dirs.Add($x) } } }
+    $rd = $ReviewsDir -replace '\\', '/'
+    if (-not $dirs.Contains($rd)) { $dirs.Add($rd) }
+    $perm['additionalDirectories'] = $dirs.ToArray()
+}
 if (-not $perm.Contains('defaultMode')) { $perm['defaultMode'] = 'acceptEdits' }
 $settings | Add-Member -NotePropertyName permissions -NotePropertyValue ([pscustomobject]$perm) -Force
 
@@ -208,7 +266,10 @@ Write-Step "已写入 $settingsFile（模型 $mainModel，推理强度 $Effort�
 # ---------- 3. CLAUDE.md -> AGENTS.md ----------
 $agentsMd = Join-Path $ReviewsDir 'AGENTS.md'
 $claudeMd = Join-Path $ReviewsDir 'CLAUDE.md'
-if (Test-Path -LiteralPath $claudeMd) {
+if ($BotHome) {
+    Write-Step 'Bot 的 CLAUDE.md 由 Orca 维护，这里不动；政委说明写在 Bot 的 SOUL.md 里。'
+}
+elseif (Test-Path -LiteralPath $claudeMd) {
     $cur = Get-Content -LiteralPath $claudeMd -Raw -Encoding UTF8
     if ($cur -notmatch '@AGENTS\.md') {
         Write-Warning "CLAUDE.md 已存在且没有引用 AGENTS.md，未改动。请手动在其中加一行 @AGENTS.md。"
@@ -224,7 +285,10 @@ else {
 }
 
 # ---------- 4. 登记为 Orca 工作区（可选）----------
-if ($RegisterInOrca) {
+if ($RegisterInOrca -and $BotHome) {
+    Write-Step 'Bot 已有自己的 Orca 工作区，跳过登记。'
+}
+elseif ($RegisterInOrca) {
     $orca = if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { (Get-Command orca.exe -ErrorAction SilentlyContinue).Source }
     if (-not $orca) { throw '没找到 orca.exe，无法登记 Orca 工作区。' }
     $list = & $orca repo list --json | Out-String | ConvertFrom-Json
@@ -246,7 +310,7 @@ if ($Verify) {
     Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue   # 允许在 Claude 会话里运行本脚本
     $savedEap = $ErrorActionPreference
     $savedOutEnc = [Console]::OutputEncoding
-    Push-Location -LiteralPath $ReviewsDir
+    Push-Location -LiteralPath $targetDir
     try {
         # Windows PowerShell 5.1 会把原生命令的 stderr 当成错误；这里只要 stdout 的 JSON
         $ErrorActionPreference = 'Continue'
@@ -272,4 +336,9 @@ if ($Verify) {
     }
 }
 
-Write-Step '完成。总控可用 Start-DeepSeekReview.ps1 在 Orca 里新开政委会话。'
+if ($BotHome) {
+    Write-Step "完成。总控可用 orca orchestration send --to bot:$botName 把审查发给它。"
+}
+else {
+    Write-Step '完成。总控可用 Start-DeepSeekReview.ps1 在 Orca 里新开政委会话。'
+}
