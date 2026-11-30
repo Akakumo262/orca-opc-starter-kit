@@ -13,7 +13,7 @@
 
 ## 二、常见引擎组合路由参考（异构团队适配）
 
-- **组合 A（多引擎 Orca 用户）**：总控用长文本/沟通强模型（如 Gemini / Claude），实干手用高性价比快编码模型（如 Codex 快档 / Claude Code / DeepSeek-V3），政委用强推理模型（独立会话）。
+- **组合 A（多引擎 Orca 用户）**：总控用长文本/沟通强模型（如 Gemini / Claude），实干手用高性价比快编码模型（如 Codex 快档 / Claude Code / DeepSeek），政委用强推理模型（独立会话）。政委选 DeepSeek 时，可以在 Orca 里直接开审，配置方法见 `docs/DEEPSEEK-REVIEWER.md`。
 - **组合 B（纯 Claude Code / 纯 Codex / 纯 DeepSeek 单引擎用户）**：全部角色共用同一模型，但通过**干净独立子会话 + 对应角色提示词**隔离“干活”与“红队审查”，严禁在同一个长会话里既写代码又自审。
 
 ## 三、硬件与并发硬红线
