@@ -89,6 +89,27 @@ powershell -ExecutionPolicy Bypass -File .\ops\deepseek-reviewer\Start-DeepSeekR
 
 **主人也可以手动**：在 Orca 左侧点 reviews 工作区 → 新建 Claude 会话 → 说「审 2026-11-30-主题」。
 
+## 看清政委实际用的是哪个模型
+
+**Orca 聊天框上的模型标签会一直显示 Claude 的名字（例如「Opus 5.5」）**。这个标签取自 Orca 全局的模型目录，只列 Orca 探测到的 Claude 模型，从政委的配置这一侧改不了。实际请求已经由 `modelOverrides` 改写成 DeepSeek 模型。
+
+配置脚本做了两件事来补足：
+
+1. **模型选择器里的名字**：设置 `ANTHROPIC_DEFAULT_*_MODEL_NAME` / `_DESCRIPTION`，在 Claude Code 的 `/model` 和终端界面里显示「DeepSeek V4.1 Flash」；
+2. **每次回复附运行模型**：`ops/deepseek-reviewer/Get-ReviewerRuntime.ps1` 输出一行英文，检查两件互相独立的事：进程里实际生效的接口地址和模型；本会话记录里最近一条回复的来源（Anthropic 的回复 ID 以 `msg_` 开头，DeepSeek 的是 36 位 UUID）。两项都指向 DeepSeek 才输出 `OK`，否则输出 `WARN`。
+
+在政委的 SOUL（或政委工作区的 `AGENTS.md`）里加上：
+
+```text
+每次回复和每份 裁决.md 末尾附一行运行模型。先运行：
+powershell -NoProfile -ExecutionPolicy Bypass -File <路径>\Get-ReviewerRuntime.ps1
+- 输出以 OK 开头：写「运行模型：<label>（<model> · <host>；本轮回复来自 <last_reply_provider>）」
+- 输出以 WARN 开头或命令失败：写「⚠ 运行模型异常：<原样输出>」，并提醒主人检查 DeepSeek 配置
+这一行只认命令输出，不凭记忆填写。
+```
+
+效果示例：`运行模型：DeepSeek V4.1 Flash（deepseek-flash · api.deepseek.com；本轮回复来自 DeepSeek）`。配置没生效时，这一行会变成「⚠ 运行模型异常」，不会照常显示 DeepSeek。
+
 ## 权限边界（说清楚能挡住什么）
 
 - `permissions.deny` 能从技术上挡住政委用读写工具碰 `02-personal`、Bot 的家、Key 目录和 `.env` 等文件，比单纯写在说明里更硬；

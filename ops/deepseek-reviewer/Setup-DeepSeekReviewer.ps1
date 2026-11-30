@@ -154,6 +154,19 @@ $settingsFile = Join-Path $claudeDir 'settings.json'
 
 $mainModel = "$Model[1m]"
 $fastModel = 'deepseek-flash'
+
+# Orca 的模型选择器显示 Claude Code 报上来的名字；不设的话会一直显示 “Opus 5.5”
+function Get-ModelLabel([string]$id) {
+    switch ($id) {
+        'deepseek-flash' { return 'DeepSeek V4.1 Flash' }
+        'deepseek-v4-pro' { return 'DeepSeek V4 Pro' }
+        default { return $id }
+    }
+}
+$mainLabel = Get-ModelLabel $Model
+$fastLabel = Get-ModelLabel $fastModel
+$mainDesc = "$Model · DeepSeek 官方 API · 推理强度 $Effort"
+$fastDesc = "$fastModel · DeepSeek 官方 API · 推理强度 $Effort"
 # apiKeyHelper 在 Windows 上由 cmd 执行，%USERPROFILE% 会被展开；这样配置里不出现本机用户名
 $homeFull = [System.IO.Path]::GetFullPath($HOME).TrimEnd('\')
 $helperPath = $helper
@@ -167,8 +180,18 @@ $ourEnv = [ordered]@{
     ANTHROPIC_MODEL                 = $mainModel
     ANTHROPIC_DEFAULT_OPUS_MODEL    = $mainModel
     ANTHROPIC_DEFAULT_SONNET_MODEL  = $mainModel
+    ANTHROPIC_DEFAULT_FABLE_MODEL   = $mainModel
     ANTHROPIC_DEFAULT_HAIKU_MODEL   = $fastModel
     CLAUDE_CODE_SUBAGENT_MODEL      = $fastModel
+    # 模型选择器里显示的名字和说明（Orca 界面上看到的就是这些）
+    ANTHROPIC_DEFAULT_OPUS_MODEL_NAME          = $mainLabel
+    ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION   = $mainDesc
+    ANTHROPIC_DEFAULT_SONNET_MODEL_NAME        = $mainLabel
+    ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION = $mainDesc
+    ANTHROPIC_DEFAULT_FABLE_MODEL_NAME         = $mainLabel
+    ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION  = $mainDesc
+    ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME         = $fastLabel
+    ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION  = $fastDesc
     CLAUDE_CODE_EFFORT_LEVEL        = $Effort
     CLAUDE_CODE_AUTO_COMPACT_WINDOW = '786432'
     # 对话中途工具变化时，Claude Code 会把工具定义写进消息（tool_definition），DeepSeek 不认识会报 422
